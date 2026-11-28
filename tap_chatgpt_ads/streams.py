@@ -26,6 +26,7 @@ from tap_chatgpt_ads.reporting import (
     iter_entity_batches,
     normalize_insight_row,
     parse_config_date,
+    resolve_sync_end,
     resolve_sync_start,
     unrecognized_event_names,
 )
@@ -108,7 +109,10 @@ class AdPerformanceStream(ChatGPTAdsStream):
         self._ads_by_id = ads_by_id
         timezone_name = str(self.config.get("timezone") or account.get("timezone") or "UTC")
         self._timezone_name = timezone_name
-        today = datetime.now(ZoneInfo(timezone_name)).date()
+        today = resolve_sync_end(
+            end_date=parse_config_date(self.config.get("end_date")),
+            today=datetime.now(ZoneInfo(timezone_name)).date(),
+        )
         start = resolve_sync_start(
             start_date=parse_config_date(self.config.get("start_date")),
             bookmark=parse_config_date(self.get_starting_replication_key_value(context)),
@@ -250,7 +254,10 @@ class AdConversionEventsStream(ChatGPTAdsStream):
         if not ads_by_id:
             return
         timezone_name = str(self.config.get("timezone") or account.get("timezone") or "UTC")
-        today = datetime.now(ZoneInfo(timezone_name)).date()
+        today = resolve_sync_end(
+            end_date=parse_config_date(self.config.get("end_date")),
+            today=datetime.now(ZoneInfo(timezone_name)).date(),
+        )
         start = resolve_sync_start(
             start_date=parse_config_date(self.config.get("start_date")),
             bookmark=parse_config_date(self.get_starting_replication_key_value(context)),

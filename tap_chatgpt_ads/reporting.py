@@ -56,6 +56,21 @@ def parse_config_date(value: str | date | datetime | None) -> date | None:
     return date.fromisoformat(text[:10])
 
 
+def resolve_sync_end(*, end_date: date | None, today: date) -> date:
+    """Choose the last date to request: ``end_date`` when set and not after today.
+
+    Args:
+        end_date: Configured last date, for a history pull of one window.
+        today: Current date in the account timezone.
+
+    Returns:
+        Inclusive end date for this sync.
+    """
+    if end_date is None:
+        return today
+    return min(end_date, today)
+
+
 def resolve_sync_start(
     *,
     start_date: date | None,

@@ -15,6 +15,7 @@ from tap_chatgpt_ads.reporting import (
     iter_conversion_event_records,
     iter_date_windows,
     normalize_insight_row,
+    resolve_sync_end,
     resolve_sync_start,
     unrecognized_event_names,
 )
@@ -236,3 +237,10 @@ def test_conversion_request_uses_ad_ids_as_entity_ids() -> None:
     assert body["entity_ids"] == ["ad_1"]
     assert body["event_names"] == ["contents_viewed"]
     assert body["include"] == ["attributed_events"]
+
+
+def test_resolve_sync_end_caps_at_today() -> None:
+    today = date(2026, 11, 28)
+    assert resolve_sync_end(end_date=None, today=today) == today
+    assert resolve_sync_end(end_date=date(2026, 10, 31), today=today) == date(2026, 10, 31)
+    assert resolve_sync_end(end_date=date(2027, 1, 1), today=today) == today
