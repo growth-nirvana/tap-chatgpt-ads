@@ -103,8 +103,8 @@ class AdPerformanceStream(ChatGPTAdsStream):
             Ad/date performance records.
         """
         account = self._request_json("ad_account")
-        ads_by_id = self.load_ads_by_id()
         self._account = account
+        ads_by_id = self.load_ads_by_id()
         self._ads_by_id = ads_by_id
         timezone_name = str(self.config.get("timezone") or account.get("timezone") or "UTC")
         self._timezone_name = timezone_name
@@ -245,6 +245,7 @@ class AdConversionEventsStream(ChatGPTAdsStream):
             One record per ad, date, and event.
         """
         account = self._request_json("ad_account")
+        self._account = account
         ads_by_id = self.load_ads_by_id()
         if not ads_by_id:
             return
@@ -261,6 +262,7 @@ class AdConversionEventsStream(ChatGPTAdsStream):
         chunk_days = int(self.config.get("chunk_days", DEFAULT_CHUNK_DAYS))
         ad_ids = list(ads_by_id)
         for since, until in iter_date_windows(start, today, chunk_days):
+            self._since, self._until = since, until
             self.logger.info("Requesting ad conversion events from %s through %s", since, until)
             for batch in iter_entity_batches(ad_ids, CONVERSION_ENTITY_BATCH):
                 payload = self._fetch_conversion_insights(
