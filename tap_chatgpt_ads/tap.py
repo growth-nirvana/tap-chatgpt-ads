@@ -36,6 +36,11 @@ class TapChatGPTAds(Tap):
             description="Earliest reporting date to extract. Defaults to lookback_days.",
         ),
         th.Property(
+            "end_date",
+            th.DateTimeType(nullable=True),
+            description="Last reporting date to extract. Defaults to today.",
+        ),
+        th.Property(
             "lookback_days",
             th.IntegerType(nullable=False),
             default=DEFAULT_LOOKBACK_DAYS,

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin
 
 from singer_sdk.authenticators import BearerTokenAuthenticator
+from singer_sdk.exceptions import FatalAPIError, RetriableAPIError
 from singer_sdk.pagination import BaseAPIPaginator
 from singer_sdk.streams import RESTStream
 
@@ -20,6 +23,51 @@ if TYPE_CHECKING:
 
     import requests
     from singer_sdk.streams.rest import HTTPRequest, PageContext
+
+
+TAP_NAME = "tap-chatgpt-ads"
+# What a REQUEST FAILED line may carry from the API's error body: its code or type, never its
+# message (which can repeat what was sent).
+_ERROR_CODE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,79}$")
+
+
+def request_failure(
+    response: requests.Response,
+    *,
+    stream: str,
+    account_id: str | None = None,
+    window: tuple[Any, Any] | None = None,
+) -> dict[str, Any]:
+    """The fields of one REQUEST FAILED line: which request failed and what the API returned.
+
+    Only fixed shapes: the tap, stream, account id, HTTP status, the window's dates and the
+    error's code. Never the key, the URL's query or the error message.
+
+    Args:
+        response: The failed response.
+        stream: The stream that sent the request.
+        account_id: The ad account, once known.
+        window: The (since, until) dates being requested, if any.
+
+    Returns:
+        The line's fields.
+    """
+    out: dict[str, Any] = {"tap": TAP_NAME, "stream": stream, "status": response.status_code}
+    if account_id:
+        out["account_id"] = str(account_id)
+    if window and window[0] and window[1]:
+        out["start_date"] = str(window[0])
+        out["end_date"] = str(window[1])
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    error = body.get("error") if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        code = error.get("code") or error.get("type")
+        if isinstance(code, str) and _ERROR_CODE.match(code):
+            out["error"] = code
+    return out
 
 
 class InsightsCursorPaginator(BaseAPIPaginator[str | None]):
@@ -77,6 +125,32 @@ class ChatGPTAdsStream(RESTStream[str | None]):
         if user_agent:
             return {"User-Agent": str(user_agent)}
         return {}
+
+    @override
+    def validate_response(self, response: requests.Response) -> None:
+        """Raise for a failed response, after logging one REQUEST FAILED line about it.
+
+        Args:
+            response: The API response.
+
+        Raises:
+            FatalAPIError: The request failed for good.
+            RetriableAPIError: The request may work when tried again.
+        """
+        try:
+            super().validate_response(response)
+        except (FatalAPIError, RetriableAPIError):
+            account = getattr(self, "_account", None) or {}
+            since, until = getattr(self, "_since", None), getattr(self, "_until", None)
+            detail = request_failure(
+                response,
+                stream=self.name,
+                account_id=account.get("id") if isinstance(account, dict) else None,
+                window=(since, until),
+            )
+            # One line, no traceback: the runner reads the last REQUEST FAILED line.
+            self.logger.error("REQUEST FAILED %s", json.dumps(detail, sort_keys=True))  # ruff: ignore[error-instead-of-exception]
+            raise
 
     @override
     def get_new_paginator(self) -> InsightsCursorPaginator:

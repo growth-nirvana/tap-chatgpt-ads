@@ -1,6 +1,9 @@
 """Unit tests for ChatGPT Ads reporting helpers."""
 
+import json
 from datetime import date
+
+import requests
 
 from tap_chatgpt_ads.client import InsightsCursorPaginator
 from tap_chatgpt_ads.reporting import (
@@ -12,6 +15,7 @@ from tap_chatgpt_ads.reporting import (
     iter_conversion_event_records,
     iter_date_windows,
     normalize_insight_row,
+    resolve_sync_end,
     resolve_sync_start,
     unrecognized_event_names,
 )
@@ -127,22 +131,23 @@ def test_insight_query_params_request_daily_ad_grain() -> None:
     assert '"until":"2026-09-07"' in params["time_ranges[]"]
 
 
-def test_insights_paginator_stops_when_has_more_is_false() -> None:
-    class Response:
-        def json(self) -> dict[str, object]:
-            return {"has_more": False, "last_id": "still-present"}
+def _json_response(body: dict[str, object]) -> requests.Response:
+    response = requests.Response()
+    response.status_code = 200
+    response._content = json.dumps(body).encode()  # ruff: ignore[private-member-access]
+    return response
 
+
+def test_insights_paginator_stops_when_has_more_is_false() -> None:
     paginator = InsightsCursorPaginator()
-    assert paginator.get_next(Response()) is None  # type: ignore[arg-type]
+    assert (
+        paginator.get_next(_json_response({"has_more": False, "last_id": "still-present"})) is None
+    )
 
 
 def test_insights_paginator_returns_last_id() -> None:
-    class Response:
-        def json(self) -> dict[str, object]:
-            return {"has_more": True, "last_id": "page-2"}
-
     paginator = InsightsCursorPaginator()
-    assert paginator.get_next(Response()) == "page-2"  # type: ignore[arg-type]
+    assert paginator.get_next(_json_response({"has_more": True, "last_id": "page-2"})) == "page-2"
 
 
 def test_conversion_event_selection_uses_api_names_and_labels() -> None:
@@ -232,3 +237,10 @@ def test_conversion_request_uses_ad_ids_as_entity_ids() -> None:
     assert body["entity_ids"] == ["ad_1"]
     assert body["event_names"] == ["contents_viewed"]
     assert body["include"] == ["attributed_events"]
+
+
+def test_resolve_sync_end_caps_at_today() -> None:
+    today = date(2026, 11, 28)
+    assert resolve_sync_end(end_date=None, today=today) == today
+    assert resolve_sync_end(end_date=date(2026, 10, 31), today=today) == date(2026, 10, 31)
+    assert resolve_sync_end(end_date=date(2027, 1, 1), today=today) == today

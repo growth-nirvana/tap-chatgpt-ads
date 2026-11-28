@@ -26,6 +26,7 @@ from tap_chatgpt_ads.reporting import (
     iter_entity_batches,
     normalize_insight_row,
     parse_config_date,
+    resolve_sync_end,
     resolve_sync_start,
     unrecognized_event_names,
 )
@@ -103,12 +104,15 @@ class AdPerformanceStream(ChatGPTAdsStream):
             Ad/date performance records.
         """
         account = self._request_json("ad_account")
-        ads_by_id = self.load_ads_by_id()
         self._account = account
+        ads_by_id = self.load_ads_by_id()
         self._ads_by_id = ads_by_id
         timezone_name = str(self.config.get("timezone") or account.get("timezone") or "UTC")
         self._timezone_name = timezone_name
-        today = datetime.now(ZoneInfo(timezone_name)).date()
+        today = resolve_sync_end(
+            end_date=parse_config_date(self.config.get("end_date")),
+            today=datetime.now(ZoneInfo(timezone_name)).date(),
+        )
         start = resolve_sync_start(
             start_date=parse_config_date(self.config.get("start_date")),
             bookmark=parse_config_date(self.get_starting_replication_key_value(context)),
@@ -245,11 +249,15 @@ class AdConversionEventsStream(ChatGPTAdsStream):
             One record per ad, date, and event.
         """
         account = self._request_json("ad_account")
+        self._account = account
         ads_by_id = self.load_ads_by_id()
         if not ads_by_id:
             return
         timezone_name = str(self.config.get("timezone") or account.get("timezone") or "UTC")
-        today = datetime.now(ZoneInfo(timezone_name)).date()
+        today = resolve_sync_end(
+            end_date=parse_config_date(self.config.get("end_date")),
+            today=datetime.now(ZoneInfo(timezone_name)).date(),
+        )
         start = resolve_sync_start(
             start_date=parse_config_date(self.config.get("start_date")),
             bookmark=parse_config_date(self.get_starting_replication_key_value(context)),
@@ -261,6 +269,7 @@ class AdConversionEventsStream(ChatGPTAdsStream):
         chunk_days = int(self.config.get("chunk_days", DEFAULT_CHUNK_DAYS))
         ad_ids = list(ads_by_id)
         for since, until in iter_date_windows(start, today, chunk_days):
+            self._since, self._until = since, until
             self.logger.info("Requesting ad conversion events from %s through %s", since, until)
             for batch in iter_entity_batches(ad_ids, CONVERSION_ENTITY_BATCH):
                 payload = self._fetch_conversion_insights(
