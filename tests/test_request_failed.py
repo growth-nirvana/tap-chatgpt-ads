@@ -11,6 +11,7 @@ import requests
 from singer_sdk.exceptions import FatalAPIError
 
 from tap_chatgpt_ads.client import request_failure
+from tap_chatgpt_ads.streams import AdPerformanceStream
 from tap_chatgpt_ads.tap import TapChatGPTAds
 
 KEY = "sk-test-not-a-real-key"
@@ -70,6 +71,7 @@ def test_validate_response_logs_request_failed_then_raises(
 ) -> None:
     tap = TapChatGPTAds(config={"api_key": KEY, "start_date": "2026-11-01"}, validate_config=False)
     stream = tap.streams["ad_performance"]
+    assert isinstance(stream, AdPerformanceStream)
     stream._account = {"id": "adacct_9"}  # ruff: ignore[private-member-access]
     response = _response(401, {"error": {"code": "invalid_api_key", "message": KEY}})
     with caplog.at_level(logging.ERROR), pytest.raises(FatalAPIError):
